@@ -29,8 +29,18 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="
 /* ---------------- 시작 / 진행 상황 ---------------- */
 function fmt(t) { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); }
 function store() { try { return window.localStorage; } catch (e) { return null; } }
-function saveSettings() { const s = store(); if (!s) return; try { s.setItem('drums:' + JOB, JSON.stringify({meter: S.meter, shift: S.shift, tempo: S.tempo, view: S.view})); } catch (e) {} }
-function loadSettings() { const s = store(); if (!s) return; try { Object.assign(S, JSON.parse(s.getItem('drums:' + JOB) || '{}')); } catch (e) {} }
+// 박자·마디 시작·빠르기 설정은 그 채보 결과에만 맞으므로, 다시 채보하면(결과가 바뀌면) 버린다
+function dataSig() { const d = S.data; return d ? `${d.bpm}|${d.beats.length}|${d.events.length}` : ''; }
+function saveSettings() { const s = store(); if (!s) return; try { s.setItem('drums:' + JOB, JSON.stringify({sig: dataSig(), meter: S.meter, shift: S.shift, tempo: S.tempo, view: S.view})); } catch (e) {} }
+function loadSettings() {
+  const s = store(); if (!s) return;
+  try {
+    const o = JSON.parse(s.getItem('drums:' + JOB) || '{}');
+    if (o.view) S.view = o.view;
+    if (o.sig && o.sig === dataSig()) { S.meter = o.meter || 4; S.shift = o.shift || 0; S.tempo = o.tempo || 1; }
+    else { S.meter = S.data.meter || 4; S.shift = 0; S.tempo = 1; }
+  } catch (e) {}
+}
 
 async function boot() {
   if (!JOB) { location.href = '/'; return; }
@@ -480,6 +490,15 @@ $('#phaseR').onclick = () => { S.shift += 1; saveSettings(); rebuild(); };
 $('#tempoHalf').onclick = () => { S.tempo = S.tempo === 0.5 ? 1 : 0.5; S.shift = 0; syncControls(); saveSettings(); rebuild(); };
 $('#tempoDouble').onclick = () => { S.tempo = S.tempo === 2 ? 1 : 2; S.shift = 0; syncControls(); saveSettings(); rebuild(); };
 $('#resetBtn').onclick = () => { S.meter = S.data.meter || 4; S.shift = 0; S.tempo = 1; syncControls(); saveSettings(); rebuild(); };
+$('#redoBtn').onclick = async () => {
+  if (!confirm('지금 프로그램으로 이 노래의 드럼 악보를 다시 만들까요?\n(보고 있던 악보는 새 결과로 바뀌어요)')) return;
+  A.pause();
+  const r = await fetch(`/api/jobs/${JOB}/drums`, {method: 'POST'});
+  const info = await r.json();
+  if (!r.ok) { alert(info.detail || '다시 만들기를 시작하지 못했어요'); return; }
+  S.data = null;
+  showProgress(info);
+};
 $('#legendBtn').onclick = () => { const l = $('#legend'); l.hidden = !l.hidden; if (!l.hidden && !l.innerHTML) l.innerHTML = legendSVG(); $('#legendBtn').classList.toggle('on', !l.hidden); };
 document.addEventListener('keydown', e => {
   if (!S.data || e.target.tagName === 'INPUT') return;

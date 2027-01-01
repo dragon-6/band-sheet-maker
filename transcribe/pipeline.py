@@ -36,7 +36,7 @@ def run(audio_path, out_path=None, on_progress=None, source="drums") -> dict:
         _MODEL = ADTOF()
     hits, act = transcribe(audio, _MODEL, progress=lambda p: say(0.05 + 0.75 * p, "드럼 소리 알아듣는 중"))
     say(0.82, "심벌·탐 나누는 중")
-    events = refine(hits, act, audio)
+    events = refine(hits, act, audio, source)
     say(0.92, "박자와 마디 맞추는 중")
     bt = analyze(act)
     out = {

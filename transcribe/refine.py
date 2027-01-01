@@ -2,7 +2,7 @@
 
 - 하이햇 → 닫힘 / 열림 / 페달
 - 심벌   → 크래시 / 라이드
-- 탐     → 하이 / 미드 / 플로어 (곡 안에서 음높이로 묶기)
+- 탐     → 하이 / 미드 / 플로어 (곡 안에서 음높이로 묶기), 킥·스네어를 탐으로 잘못 읽은 것 걸러내기
 
 하이햇·심벌 분류기는 MDB Drums(23곡)로 학습한 작은 그레이디언트 부스팅 트리이고,
 weights/refine_models.json 에 숫자로 들어 있습니다 (sklearn 없이 NumPy로 계산).
@@ -17,7 +17,8 @@ from .adtof_np import pick_peaks, THRESHOLDS
 
 R = 44100 / 256          # 밴드 에너지 프레임 속도 (5.8ms)
 EDGES = [0, 150, 400, 2000, 5000, 9000, 16000, 22050]
-TOM_THRESHOLD = 0.45     # ADTOF 기본 0.32는 탐을 너무 많이 잡아서 올림
+TOM_THRESHOLD = 0.32     # 드럼 트랙일 때 (ADTOF 기본값). 잘못 잡힌 탐은 filter_toms에서 소리로 걸러낸다
+TOM_THRESHOLD_MIX = 0.45 # 원곡에서 바로 채보할 때: 다른 악기 소리가 탐으로 잡히기 쉬워서 더 엄격하게
 _MODELS = os.path.join(os.path.dirname(__file__), "weights", "refine_models.json")
 
 
@@ -136,54 +137,154 @@ def models():
 
 
 # ---------------------------------------------------------------- 탐 음높이
-def tom_pitch(audio, t):
-    s = int((t + 0.012) * 44100)
-    seg = audio[s:s + 4096]
-    if len(seg) < 4096:
-        seg = np.pad(seg, (0, 4096 - len(seg)))
-    P = np.abs(np.fft.rfft(seg * np.hanning(4096), 8192))
-    f = np.fft.rfftfreq(8192, 1 / 44100)
-    m = (f > 55) & (f < 450)
-    return float(f[np.argmax(P * m)])
+def tom_pitch(audio, t, sr=44100):
+    """탐 한 번의 음높이(Hz). 바로 전부터 울리던 소리를 빼고(새로 생긴 소리만),
+    그중 가장 낮은 뚜렷한 봉우리를 고른다. 배음이 더 커도 기본음을 잡기 위해서."""
+    n = 16384
+    s = int(t * sr)
+    post = audio[s + int(0.01 * sr):s + int(0.11 * sr)]
+    pre = audio[max(0, s - int(0.11 * sr)):max(0, s - int(0.01 * sr))]
+    f = np.fft.rfftfreq(n, 1 / sr)
+
+    def spec(x):
+        if len(x) < 64:
+            return np.zeros(len(f))
+        return np.abs(np.fft.rfft(x * np.hanning(len(x)), n)) ** 2
+
+    D = np.maximum(spec(post) - spec(pre), 0)
+    m = (f >= 50) & (f <= 400)
+    fm, d = f[m], np.convolve(D[m], np.ones(5) / 5, mode="same")
+    if d.max() <= 0:
+        return float(fm[np.argmax(spec(post)[m])])
+    pk = [i for i in range(1, len(d) - 1) if d[i] >= d[i - 1] and d[i] >= d[i + 1] and d[i] >= 0.4 * d.max()]
+    return float(fm[pk[0]] if pk else fm[np.argmax(d)])
 
 
-def split_toms(pitches):
-    """음높이 목록 → 'high'/'mid'/'floor' 목록. 곡 안에서 비슷한 음끼리 묶는다."""
+def split_toms(pitches, reliable=None):
+    """음높이 목록 → 'high'/'mid'/'floor' 목록.
+    곡 안에서 음높이로 1~3묶음을 만든다(묶음끼리 4반음 이상 떨어지고, 묶음마다 충분히 많아야 인정).
+    reliable=False인 것(킥과 같이 쳐서 음높이가 킥 소리에 묻힌 것)은 묶음을 정할 때 빼고,
+    나중에 가장 낮은 묶음(보통 플로어 탐)에 넣는다."""
     if not len(pitches):
         return []
-    lp = 12 * np.log2(np.array(pitches) / 440.0)
-    order = np.sort(np.unique(np.round(lp, 1)))
-    # 2.5반음 넘게 벌어진 곳에서 끊어 묶기 (최대 3묶음)
-    gaps = np.diff(order)
-    cut = np.sort(np.argsort(gaps)[::-1][:2]) if len(gaps) else []
-    cut = [c for c in cut if gaps[c] > 2.5]
-    bounds = [order[c] + gaps[c] / 2 for c in cut]
-    grp = np.searchsorted(bounds, lp)                 # 0 = 가장 낮은 묶음
-    k = len(bounds) + 1
+    allp = np.clip(np.array(pitches, float), 50, 300)
+    rel = np.ones(len(allp), bool) if reliable is None else np.array(reliable, bool)
+    if rel.sum() < 3:
+        rel[:] = True
+    lp_all = 12 * np.log2(allp / 440.0)
+    lp = lp_all[rel]
+    n = len(lp)
+    min_size = max(3, int(0.08 * n))
+    best = (1, np.zeros(n, int), [float(np.median(lp))])
+    for k in (2, 3):
+        if n < k * min_size:
+            continue
+        cen = np.quantile(lp, (np.arange(k) + 0.5) / k)
+        for _ in range(30):
+            grp = np.argmin(np.abs(lp[:, None] - cen[None, :]), 1)
+            new = np.array([np.median(lp[grp == j]) if np.any(grp == j) else cen[j] for j in range(k)])
+            if np.allclose(new, cen):
+                break
+            cen = new
+        order = np.argsort(cen)
+        cen = cen[order]
+        grp = np.argsort(order)[grp]
+        sizes = np.bincount(grp, minlength=k)
+        if sizes.min() >= min_size and np.diff(cen).min() >= 4.0:
+            best = (k, grp, list(cen))
+    k, _, cen = best
+    cen = np.array(cen)
+    grp = np.argmin(np.abs(lp_all[:, None] - cen[None, :]), 1)
+    grp[~rel] = 0
     if k == 3:
         names = ["floor", "mid", "high"]
     elif k == 2:
-        names = ["floor", "high"] if np.median(lp[grp == 0]) < 12 * np.log2(110 / 440) else ["mid", "high"]
+        names = ["floor", "high"] if cen[0] < 12 * np.log2(100 / 440) else ["mid", "high"]
     else:
-        hz = float(np.median(pitches))
+        hz = 440 * 2 ** (cen[0] / 12)
         names = ["floor" if hz < 100 else "mid" if hz < 140 else "high"]
     return [names[g] for g in grp]
 
 
+# ---------------------------------------------------------------- 탐 걸러내기
+PROFILE_EDGES = 30 * 2 ** (np.arange(0, 27) / 6)          # 30~600Hz, 1/6옥타브
+
+
+def _profile(audio, t, sr=44100):
+    """타격 직후(10~120ms) 낮은 소리 모양: 1/6옥타브 띠별 에너지(log), 가장 큰 띠 = 0."""
+    s = int((t + 0.01) * sr)
+    x = audio[s:s + int(0.11 * sr)]
+    if len(x) < 256:
+        return None
+    X = np.abs(np.fft.rfft(x * np.hanning(len(x)), 8192)) ** 2
+    f = np.fft.rfftfreq(8192, 1 / sr)
+    e = PROFILE_EDGES
+    b = np.array([X[(f >= e[i]) & (f < e[i + 1])].sum() for i in range(len(e) - 1)])
+    b = np.log10(b + 1e-9)
+    return b - b.max()
+
+
+def _corr(x, y):
+    x = x - x.mean()
+    y = y - y.mean()
+    return float((x * y).sum() / (np.sqrt((x * x).sum() * (y * y).sum()) + 1e-9))
+
+
+def filter_toms(tom, act, audio, kick):
+    """탐 후보 중 킥·스네어 소리를 탐으로 잘못 읽은 것을 뺀다.
+
+    - 킥·스네어와 겹치지 않는 탐: 그대로 둔다.
+    - 킥과 겹치는 탐: 이 곡의 '킥만 친 소리'와 '탐만 친 소리'를 기준으로 어느 쪽에 더 가까운지로
+      정한다(곡마다 킥·탐 소리가 달라서 곡 안에서 비교). 주변에 탐 리듬이 이어지면 조금 더 너그럽게.
+    - 스네어와 겹치는 탐: 주변에 탐 리듬이 이어지고 있으면(탐 그루브) 남기고,
+      아니면 탐이 스네어만큼 강할 때만 남긴다.
+    """
+    def acts(t):
+        f = int(round(t * 100))
+        w = act[max(0, f - 3):f + 4]
+        return w[:, 0].max(), w[:, 1].max(), w[:, 2].max()
+
+    info = [(t, *acts(t)) for t in tom]
+    clear = np.array([t for t, k, s, tv in info if max(k, s) < 0.3])
+    # 이 곡의 기준 소리
+    kref = [t for t in kick if acts(t)[2] < 0.15 and acts(t)[1] < 0.3]
+    tref = [t for t, k, s, tv in info if k < 0.15 and s < 0.3 and tv >= 0.45]
+
+    def proto(ts):
+        if len(ts) < 4:
+            return None
+        idx = np.linspace(0, len(ts) - 1, min(len(ts), 60)).astype(int)
+        ps = [p for p in (_profile(audio, ts[i]) for i in idx) if p is not None]
+        return np.mean(ps, 0) if len(ps) >= 4 else None
+
+    Pk, Pt = proto(kref), proto(tref)
+    keep = []
+    for t, k, s, tv in info:
+        if max(k, s) < 0.3:
+            keep.append(t)
+            continue
+        groove = len(clear) and np.sum(np.abs(clear - t) < 2.5) >= 3
+        if k >= s:
+            p = _profile(audio, t) if Pk is not None and Pt is not None else None
+            if p is not None:
+                ck, ct = _corr(p, Pk), _corr(p, Pt)
+                if ct > ck or (groove and ct > ck - 0.03):   # 탐 리듬 중이면 조금 더 너그럽게
+                    keep.append(t)
+            elif tv >= 0.8 * k:
+                keep.append(t)
+        else:
+            if groove or tv >= 0.8 * s:
+                keep.append(t)
+    return np.array(keep)
+
+
 # ---------------------------------------------------------------- 전체
-def refine(hits: dict, act: np.ndarray, audio: np.ndarray) -> list[dict]:
+def refine(hits: dict, act: np.ndarray, audio: np.ndarray, source: str = "drums") -> list[dict]:
     """→ [{t, inst, vel}] inst: kick snare tom_high tom_mid tom_floor hh_closed hh_open hh_pedal crash ride"""
     B = band_energies(audio)
     M = models()
-    tom = pick_peaks(act[:, 2], TOM_THRESHOLD)
-    # 킥·스네어가 훨씬 강한 자리의 탐은 잘못 잡은 것으로 보고 버리기
-    keep = []
-    for t in tom:
-        f = int(round(t * 100))
-        w = act[max(0, f - 3):f + 4]
-        if w[:, 2].max() >= 0.8 * max(w[:, 0].max(), w[:, 1].max()):
-            keep.append(t)
-    tom = np.array(keep)
+    th = TOM_THRESHOLD if source == "drums" else TOM_THRESHOLD_MIX
+    tom = filter_toms(pick_peaks(act[:, 2], th), act, audio, hits["kick"])
     hh, cy, sn = hits["hihat"], hits["cymbal"], hits["snare"]
     allev = np.sort(np.r_[hh, cy, sn])
     ev = []
@@ -207,7 +308,9 @@ def refine(hits: dict, act: np.ndarray, audio: np.ndarray) -> list[dict]:
         for t, pc in zip(cy, p):
             ev.append({"t": float(t), "inst": "crash" if pc >= 0.7 else "ride", "vel": vel(4, t)})
     if len(tom):
-        names = split_toms([tom_pitch(audio, t) for t in tom])
+        pitches = [tom_pitch(audio, t) for t in tom]
+        kick_on = [act[max(0, int(round(t * 100)) - 3):int(round(t * 100)) + 4, 0].max() >= 0.3 for t in tom]
+        names = split_toms(pitches, [not k for k in kick_on])
         for t, nm in zip(tom, names):
             ev.append({"t": float(t), "inst": "tom_" + nm, "vel": vel(2, t)})
     ev.sort(key=lambda e: e["t"])

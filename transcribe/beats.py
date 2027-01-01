@@ -3,7 +3,8 @@
 드럼 확률(킥·스네어·하이햇…)을 합친 신호에서
 1) 구간마다 템포를 재고(곡 중간에 빨라지거나 느려져도 따라가도록)
 2) 동적 계획법으로 박 위치를 잇고
-3) 킥이 1·3박, 스네어가 2·4박에 오는 자리를 마디 첫 박으로 고른다.
+3) 스네어가 4박에 한 번만 오면 박을 두 배로 센 것이므로 절반으로 줄이고(스네어 = 2·4박),
+4) 킥이 1·3박, 스네어가 2·4박에 오는 자리를 마디 첫 박으로 고른다.
 """
 from __future__ import annotations
 
@@ -140,10 +141,37 @@ def downbeat_phase(beats: np.ndarray, act: np.ndarray, meter: int = 4) -> int:
     return best
 
 
+def halftime_snare(beats: np.ndarray, act: np.ndarray):
+    """센 스네어가 4박에 한 번(같은 자리)만 나오면, 박을 두 배 빠르게 센 것(하프타임처럼 보임)으로 본다.
+    보통 드럼 악보는 스네어를 2·4박에 적으므로 이때는 박을 절반으로 줄이는 게 맞다.
+    → 스네어가 놓인 박 번호의 나머지(0~3)를 돌려주고, 아니면 None."""
+    from .adtof_np import pick_peaks
+    if len(beats) < 16:
+        return None
+    sn = [t for t in pick_peaks(act[:, 1], 0.24) if act[max(0, int(round(t * FPS)) - 2):int(round(t * FPS)) + 3, 1].max() >= 0.6]
+    d = float(np.median(np.diff(beats)))
+    res = []
+    for t in sn:
+        i = int(np.argmin(np.abs(beats - t)))
+        if abs(beats[i] - t) <= 0.15 * d:
+            res.append(i % 4)
+    if len(res) < 8:
+        return None
+    cnt = np.bincount(res, minlength=4)
+    r = int(np.argmax(cnt))
+    if cnt[r] >= 0.55 * len(res) and cnt[(r + 2) % 4] <= 0.25 * cnt[r]:
+        return r
+    return None
+
+
 def analyze(act: np.ndarray):
     o = onset_envelope(act)
     curve, p0 = tempo_curve(o)
     beats = refine_to_peaks(track_beats(o, curve), o)
+    r = halftime_snare(beats, act)
+    # 절반으로 줄여도 60BPM 이상일 때만 (100~115BPM의 하프타임 느낌 리듬은 보통 빠른 템포 그대로 적는다)
+    if r is not None and 30 / np.median(np.diff(beats)) >= 60:
+        beats = beats[np.arange(len(beats)) % 2 == r % 2]      # 스네어가 박 위에 오도록 한 박씩 건너뛰기
     phase = downbeat_phase(beats, act, 4)
     bpm = 60 / np.median(np.diff(beats)) if len(beats) > 1 else 60 * FPS / p0
     return {"beats": beats, "downbeat": phase, "meter": 4, "bpm": float(bpm)}
