@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from separator import STEMS, get_separator, to_mp3
+from separator import STEMS, get_separator, to_mp3, mix_without
 
 ROOT = Path(__file__).parent
 JOBS = ROOT / "jobs"
@@ -42,10 +42,22 @@ def write_info(d, info):
         os.replace(tmp, d / "info.json")
 
 
+def transcribe_drums(d, info, on_progress, base=0.0, span=1.0):
+    """드럼 트랙으로 드럼 악보 데이터(drums.json) 만들기. 드럼 트랙이 없으면 원곡으로."""
+    from transcribe.pipeline import run
+    src = d / "drums.mp3"
+    source = "drums"
+    if not src.exists():
+        src, source = d / "original.mp3", "mix"
+    info["drums"] = "running"
+    run(src, d / "drums.json", lambda p, m: on_progress(base + span * p, m), source=source)
+    info["drums"] = "done"
+
+
 def worker():
     sep = get_separator()
     while True:
-        job_id = work_queue.get()
+        job_id, task = work_queue.get()
         d = JOBS / job_id
         info = read_info(d)
         info["status"] = "running"
@@ -58,14 +70,24 @@ def worker():
             write_info(d, info)
 
         try:
-            to_mp3(d / info["input"], d / "original.mp3")
-            stems = sep.separate(d / info["input"], d, on_progress)
-            info["stems"] = [s for s in STEMS if s in stems]
+            if task == "full":
+                to_mp3(d / info["input"], d / "original.mp3")
+                stems = sep.separate(d / info["input"], d, lambda p, m: on_progress(0.8 * p, m))
+                info["stems"] = [s for s in STEMS if s in stems]
+                others = [d / f"{s}.mp3" for s in info["stems"] if s != "drums"]
+                if others and "drums" in info["stems"]:
+                    on_progress(0.8, "드럼 뺀 반주 만드는 중")
+                    mix_without(others, d / "nodrums.mp3")
+                transcribe_drums(d, info, on_progress, 0.82, 0.18)
+            else:                                   # 드럼 악보만 다시 만들기
+                transcribe_drums(d, info, on_progress)
             info["status"] = "done"
             info["progress"] = 1
             info["message"] = "완료"
         except Exception as e:
             info["status"] = "error"
+            if info.get("drums") == "running":
+                info["drums"] = "error"
             info["message"] = str(e)
         info["finished"] = time.time()
         write_info(d, info)
@@ -88,7 +110,7 @@ async def create_job(file: UploadFile = File(...)):
             "status": "queued", "progress": 0, "message": "대기 중", "stems": [],
             "created": time.time(), "separator": os.environ.get("SEPARATOR", "demucs")}
     write_info(d, info)
-    work_queue.put(job_id)
+    work_queue.put((job_id, "full"))
     return info
 
 
@@ -106,9 +128,31 @@ def get_job(job_id: str):
     return read_info(job_dir(job_id))
 
 
-@app.get("/api/jobs/{job_id}/audio/{stem}.mp3")
+@app.get("/api/jobs/{job_id}/drums.json")
+def get_drums(job_id: str):
+    f = job_dir(job_id) / "drums.json"
+    if not f.exists():
+        raise HTTPException(404, "드럼 악보가 아직 없어요")
+    return FileResponse(f, media_type="application/json")
+
+
+@app.post("/api/jobs/{job_id}/drums")
+def redo_drums(job_id: str):
+    d = job_dir(job_id)
+    info = read_info(d)
+    if info["status"] in ("queued", "running"):
+        raise HTTPException(409, "처리 중이에요")
+    if not (d / "original.mp3").exists():
+        raise HTTPException(400, "먼저 악기 분리가 끝나야 해요")
+    info.update(status="queued", progress=0, message="대기 중", drums="queued")
+    write_info(d, info)
+    work_queue.put((job_id, "drums"))
+    return info
+
+
+@app.api_route("/api/jobs/{job_id}/audio/{stem}.mp3", methods=["GET", "HEAD"])
 def get_audio(job_id: str, stem: str):
-    if stem != "original" and stem not in STEMS:
+    if stem not in ("original", "nodrums") and stem not in STEMS:
         raise HTTPException(404)
     f = job_dir(job_id) / f"{stem}.mp3"
     if not f.exists():
@@ -132,6 +176,11 @@ def index():
     return FileResponse(ROOT / "web" / "index.html")
 
 
+@app.get("/drums")
+def drums_page():
+    return FileResponse(ROOT / "web" / "drums.html")
+
+
 app.mount("/web", StaticFiles(directory=ROOT / "web"), name="web")
 
 
@@ -140,10 +189,11 @@ def resume_unfinished():
         if (d / "info.json").exists():
             info = read_info(d)
             if info["status"] in ("queued", "running"):
+                task = "full" if not (d / "original.mp3").exists() or not info.get("stems") else "drums"
                 info["status"] = "queued"
                 info["progress"] = 0
                 write_info(d, info)
-                work_queue.put(info["id"])
+                work_queue.put((info["id"], task))
 
 
 if __name__ == "__main__":

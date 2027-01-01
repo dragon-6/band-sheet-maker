@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>드럼 악보</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/drums.css">
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="back" href="/" title="노래 목록">‹ 목록</a>
+    <h1 id="title">드럼 악보</h1>
+    <a class="btn ghost" id="mixerLink" href="/">악기별로 듣기</a>
+  </div>
+
+  <div class="card" id="progress" hidden>
+    <div class="ptitle" id="pTitle"></div>
+    <div class="pbar"><div id="pFill"></div></div>
+    <div class="pmsg" id="pMsg"></div>
+    <button class="btn primary" id="makeBtn" hidden>드럼 악보 만들기</button>
+  </div>
+
+  <div id="main" hidden>
+    <div class="bar">
+      <button class="play" id="playBtn" title="재생 / 정지 (스페이스)"></button>
+      <div class="time" id="time">0:00 / 0:00</div>
+      <div class="seg" id="srcSeg" title="들을 소리">
+        <button data-s="original" class="on">원곡</button>
+        <button data-s="drums">드럼만</button>
+        <button data-s="nodrums">드럼 빼고</button>
+      </div>
+      <div class="seg" id="rateSeg" title="재생 빠르기 (음높이는 그대로)">
+        <button data-r="0.5">0.5×</button>
+        <button data-r="0.75">0.75×</button>
+        <button data-r="1" class="on">1×</button>
+      </div>
+      <div class="sp"></div>
+      <div class="seg" id="viewSeg">
+        <button data-v="two" class="on">2줄씩</button>
+        <button data-v="all">전체</button>
+      </div>
+      <button class="btn" id="legendBtn">기호</button>
+    </div>
+    <div class="bar sub">
+      <span class="lbl">박자</span>
+      <div class="seg small" id="meterSeg">
+        <button data-m="4" class="on">4/4</button>
+        <button data-m="3">3/4</button>
+        <button data-m="2">2/4</button>
+      </div>
+      <span class="lbl">마디 시작</span>
+      <div class="seg small">
+        <button id="phaseL" title="마디 시작을 한 박 앞으로">◀</button>
+        <button id="phaseR" title="마디 시작을 한 박 뒤로">▶</button>
+      </div>
+      <span class="lbl">빠르기</span>
+      <div class="seg small">
+        <button id="tempoHalf" title="박을 절반으로 (느린 템포로 보기)">÷2</button>
+        <span class="bpm" id="bpm">♩=120</span>
+        <button id="tempoDouble" title="박을 두 배로 (빠른 템포로 보기)">×2</button>
+      </div>
+      <button class="btn small ghost" id="resetBtn">처음 값으로</button>
+      <div class="sp"></div>
+      <span class="sum" id="sum"></span>
+    </div>
+    <div class="legend" id="legend" hidden></div>
+    <div class="sheetWrap" id="wrap"><div id="sheet"></div></div>
+    <div class="foot">마디를 누르면 그 마디부터 재생해요 · 스페이스: 재생/정지 · ←/→: 마디 이동 · 마디가 한 박씩 밀려 보이면 <b>마디 시작 ◀ ▶</b>, 음표가 너무 빽빽하거나 듬성하면 <b>빠르기 ÷2 / ×2</b>를 눌러보세요.</div>
+  </div>
+  <audio id="audio" preload="auto"></audio>
+</div>
+<script src="/web/drums.js"></script>
+</body>
+</html>

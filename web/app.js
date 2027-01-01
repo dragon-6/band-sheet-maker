@@ -100,7 +100,7 @@ async function poll() {
   if (info.status === 'done' || info.status === 'error') {
     clearInterval(pollTimer);
     refreshJobs();
-    if (info.status === 'done') { $('progressBox').hidden = true; loadMixer(info); }
+    if (info.status === 'done') { location.href = '/drums?job=' + encodeURIComponent(info.id); return; }
   }
 }
 
@@ -113,7 +113,7 @@ function showProgress(info) {
     status('분리하지 못했어요. 아래 메시지를 확인해주세요.', true);
     return;
   }
-  $('progressTitle').textContent = `"${info.name}" 악기별로 나누는 중`;
+  $('progressTitle').textContent = `"${info.name}" 악기 분리하고 드럼 악보 만드는 중`;
   $('progressFill').style.width = Math.round(info.progress * 100) + '%';
   const msg = info.status === 'queued' ? '앞 작업이 끝나길 기다리는 중' : info.message;
   $('progressMsg').textContent = `${msg} · ${Math.round(info.progress * 100)}%`;
@@ -125,7 +125,12 @@ async function loadMixer(info) {
   const token = ++loadToken;
   ensureCtx();
   $('mixer').hidden = false;
-  $('songTitle').textContent = info.name;
+  $('songTitle').innerHTML = '';
+  $('songTitle').append(info.name + ' ');
+  const dl = document.createElement('a');
+  dl.className = 'btn primary'; dl.href = '/drums?job=' + encodeURIComponent(info.id); dl.textContent = '🥁 드럼 악보 보기';
+  dl.style.marginLeft = '8px'; dl.style.textDecoration = 'none';
+  $('songTitle').appendChild(dl);
   $('tracks').innerHTML = '';
   tracks = [];
   region = null; loopOn = false; startPos = 0; duration = 0;
@@ -406,3 +411,9 @@ window.addEventListener('resize', redrawAll);
 
 refreshJobs();
 requestAnimationFrame(frame);
+
+/* 주소에 ?job=ID 가 있으면 그 노래를 바로 열기 */
+(function () {
+  const id = new URLSearchParams(location.search).get('job');
+  if (id) openJob(id);
+})();

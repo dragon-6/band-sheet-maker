@@ -21,6 +21,17 @@ def to_mp3(src, dst):
                     "-ac", "2", "-b:a", "192k", str(dst)], check=True)
 
 
+def mix_without(files, dst):
+    """여러 파트 mp3를 소리 크기 그대로 더해서 하나로 (드럼 뺀 반주)."""
+    ff = find_ffmpeg()
+    cmd = [ff, "-y", "-loglevel", "error"]
+    for f in files:
+        cmd += ["-i", str(f)]
+    cmd += ["-filter_complex", f"amix=inputs={len(files)}:normalize=0:duration=longest",
+            "-ac", "2", "-b:a", "192k", str(dst)]
+    subprocess.run(cmd, check=True)
+
+
 class DemucsSeparator:
     name = "demucs"
 
