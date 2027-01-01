@@ -19,8 +19,11 @@ const INST = {
 const VW = 1000, TOP = 80, GAP = 10, BOT = TOP + 4 * GAP, H = 178;
 const yOf = step => BOT - step * 5;
 const BEAT_W = {1: 1, 2: 1, 3: 1.15, 4: 1.25, 6: 1.6, 8: 1.9};
+// 이보다 약하게 잡힌 스네어는 '고스트 노트'로 본다. 진짜 살살 친 음일 때도 있지만
+// 다른 악기 소리가 스네어로 잘못 잡힌 경우도 많아서, 기본은 숨기고 버튼으로 괄호 표시.
+const GHOST_V = 0.6;
 
-const S = {info: null, data: null, meter: 4, shift: 0, tempo: 1, view: 'two', src: 'original', rate: 1,
+const S = {info: null, data: null, meter: 4, shift: 0, tempo: 1, view: 'two', src: 'original', rate: 1, ghosts: false,
            B: [], beats: [], measures: [], lines: [], layout: [], perLine: 4, curM: -1, curB: -1, shownLine: -1};
 const A = $('#audio');
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
@@ -31,12 +34,13 @@ function fmt(t) { t = Math.max(0, t || 0); return Math.floor(t / 60) + ':' + Str
 function store() { try { return window.localStorage; } catch (e) { return null; } }
 // 박자·마디 시작·빠르기 설정은 그 채보 결과에만 맞으므로, 다시 채보하면(결과가 바뀌면) 버린다
 function dataSig() { const d = S.data; return d ? `${d.bpm}|${d.beats.length}|${d.events.length}` : ''; }
-function saveSettings() { const s = store(); if (!s) return; try { s.setItem('drums:' + JOB, JSON.stringify({sig: dataSig(), meter: S.meter, shift: S.shift, tempo: S.tempo, view: S.view})); } catch (e) {} }
+function saveSettings() { const s = store(); if (!s) return; try { s.setItem('drums:' + JOB, JSON.stringify({sig: dataSig(), meter: S.meter, shift: S.shift, tempo: S.tempo, view: S.view, ghosts: S.ghosts})); } catch (e) {} }
 function loadSettings() {
   const s = store(); if (!s) return;
   try {
     const o = JSON.parse(s.getItem('drums:' + JOB) || '{}');
     if (o.view) S.view = o.view;
+    S.ghosts = !!o.ghosts;
     if (o.sig && o.sig === dataSig()) { S.meter = o.meter || 4; S.shift = o.shift || 0; S.tempo = o.tempo || 1; }
     else { S.meter = S.data.meter || 4; S.shift = 0; S.tempo = 1; }
   } catch (e) {}
@@ -150,6 +154,7 @@ function quantize(B) {
   let i = 0;
   for (const e of S.data.events) {
     if (e.t < B[0] - 0.1) continue;
+    if (e.i === 'snare' && e.v < GHOST_V && !S.ghosts) continue;
     while (i + 1 < nb && B[i + 1] <= e.t + 0.035) i++;
     if (e.t > B[nb]) break;
     per[i].push(e);
@@ -163,7 +168,7 @@ function quantize(B) {
     let s = bt.slots.get(pos);
     if (!s) { s = {ins: new Set(), ghost: new Set()}; bt.slots.set(pos, s); }
     s.ins.add(e.i);
-    if (e.i === 'snare' && e.v < 0.35) s.ghost.add('snare'); else if (e.i === 'snare') s.strong = true;
+    if (e.i === 'snare' && e.v < GHOST_V) s.ghost.add('snare'); else if (e.i === 'snare') s.strong = true;
   };
   beats.forEach(bt => bt.es.forEach((e, j) => {
     const q = Math.round(bt.fr[j] * bt.div);
@@ -193,7 +198,8 @@ function rebuild() {
   $('#bpm').textContent = '♩=' + Math.round(bpm);
   const cnt = {};
   S.data.events.forEach(e => { cnt[e.i] = (cnt[e.i] || 0) + 1; });
-  $('#sum').textContent = `${S.measures.filter(m => !m.pickup).length}마디 · 타격 ${S.data.events.length}개` + (S.data.source === 'mix' ? ' · 원곡에서 바로 채보(드럼 분리 없음)' : '');
+  const shown = S.data.events.filter(e => !(e.i === 'snare' && e.v < GHOST_V && !S.ghosts)).length;
+  $('#sum').textContent = `${S.measures.filter(m => !m.pickup).length}마디 · 타격 ${shown}개` + (S.data.source === 'mix' ? ' · 원곡에서 바로 채보(드럼 분리 없음)' : '');
   layoutLines();
   S.curM = -1; S.shownLine = -1;
   renderSheet(true);
@@ -468,7 +474,72 @@ function legendSVG() {
     if (INST[n].open) s += `<circle cx="${x}" cy="${y - 11}" r="3.2" stroke="#111" stroke-width="1.3" fill="none"/>`;
     s += `<text x="${x}" y="128" font-size="12.5" text-anchor="middle" fill="#1C1C1E">${INST[n].name}</text>`;
   });
-  return s + `<text x="${W / 2}" y="146" font-size="11" text-anchor="middle" fill="#8E8E93">위로 향한 음표 = 손, 아래로 향한 음표 = 발 · 괄호 = 약하게 치는 고스트 노트 · 3/6 = 셋잇단·여섯잇단</text></svg>`;
+  return s + `<text x="${W / 2}" y="146" font-size="11" text-anchor="middle" fill="#8E8E93">위로 향한 음표 = 손, 아래로 향한 음표 = 발 · 괄호 = 약하게 잡힌 스네어(고스트 노트, '고스트 노트' 버튼을 켰을 때만) · 3/6 = 셋잇단·여섯잇단</text></svg>`;
+}
+
+/* ---------------- 저장: PDF(인쇄) · MIDI ---------------- */
+function safeName(s) { return (s || '드럼 악보').replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/\s+/g, ' ').trim(); }
+function buildPrint() {
+  const bpm = Math.round(S.data.bpm * S.tempo);
+  const bars = S.measures.filter(m => !m.pickup).length;
+  const esc = t => String(t || '드럼 악보').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+  let h = `<h1>${esc(S.info && S.info.name)}</h1>`;
+  h += `<div class="meta">드럼 · ♩ = ${bpm} · ${S.meter}/4 · ${bars}마디${S.ghosts ? ' · 고스트 노트 포함' : ''}</div>`;
+  h += `<div class="pl legend">${legendSVG()}</div>`;
+  h += S.lines.map((_, i) => `<div class="pl">${lineSVG(i)}</div>`).join('');
+  h += `<div class="note">band-sheet-maker로 자동 채보한 악보라 틀린 곳이 있을 수 있어요.</div>`;
+  $('#print').innerHTML = h;
+  $('#print').querySelectorAll('.mhl,.bhl,.hit').forEach(e => e.remove());
+}
+function exportPDF() {
+  A.pause();
+  buildPrint();
+  const old = document.title;
+  document.title = safeName(S.info && S.info.name) + ' 드럼 악보';
+  const done = () => { document.title = old; $('#print').innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
+}
+// General MIDI 드럼 번호
+const GM = {kick: 36, snare: 38, hh_closed: 42, hh_pedal: 44, hh_open: 46, crash: 49, ride: 51, tom_high: 50, tom_mid: 47, tom_floor: 43};
+function buildMIDI() {
+  const PPQ = 480, notes = [];
+  let beatNo = 0;
+  S.measures.forEach((m, mi) => {
+    if (mi === 0 && m.pickup) beatNo = S.meter - m.beats.length;       // 못갖춘마디는 첫 마디 끝에 붙이기
+    m.beats.forEach(k => {
+      const bt = S.beats[k];
+      for (const [pos, sl] of bt.slots) {
+        const tick = Math.round((beatNo + pos / bt.div) * PPQ);
+        for (const ins of sl.ins) if (GM[ins]) notes.push({tick, key: GM[ins], vel: sl.ghost.has(ins) ? 45 : 100});
+      }
+      beatNo++;
+    });
+  });
+  const evs = [];
+  for (const n of notes) { evs.push({t: n.tick, d: [0x99, n.key, n.vel]}); evs.push({t: n.tick + PPQ / 8, d: [0x89, n.key, 0]}); }
+  evs.sort((a, b) => a.t - b.t || a.d[0] - b.d[0]);
+  const vlq = v => { const b = [v & 0x7f]; v >>= 7; while (v) { b.unshift((v & 0x7f) | 0x80); v >>= 7; } return b; };
+  const mpq = Math.round(60000000 / (S.data.bpm * S.tempo));
+  const name = Array.from(new TextEncoder().encode(safeName(S.info && S.info.name) + ' drums'));
+  let trk = [0, 0xFF, 0x03, ...vlq(name.length), ...name,
+             0, 0xFF, 0x51, 3, (mpq >> 16) & 255, (mpq >> 8) & 255, mpq & 255,
+             0, 0xFF, 0x58, 4, S.meter, 2, 24, 8];
+  let last = 0;
+  for (const e of evs) { trk.push(...vlq(e.t - last), ...e.d); last = e.t; }
+  trk.push(0, 0xFF, 0x2F, 0);
+  const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const bytes = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, PPQ >> 8, PPQ & 255,
+                 0x4D, 0x54, 0x72, 0x6B, ...u32(trk.length), ...trk];
+  return {bytes: new Uint8Array(bytes), count: notes.length};
+}
+function exportMIDI() {
+  const {bytes} = buildMIDI();
+  const url = URL.createObjectURL(new Blob([bytes], {type: 'audio/midi'}));
+  const a = document.createElement('a');
+  a.href = url; a.download = safeName(S.info && S.info.name) + ' 드럼.mid';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 /* ---------------- 컨트롤 ---------------- */
@@ -478,6 +549,7 @@ function syncControls() {
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
   document.querySelectorAll('#meterSeg button').forEach(b => b.classList.toggle('on', +b.dataset.m === S.meter));
   $('#tempoHalf').classList.toggle('on', S.tempo === 0.5);
+  $('#ghostBtn').classList.toggle('on', S.ghosts);
   $('#tempoDouble').classList.toggle('on', S.tempo === 2);
 }
 $('#playBtn').onclick = togglePlay;
@@ -490,6 +562,9 @@ $('#phaseR').onclick = () => { S.shift += 1; saveSettings(); rebuild(); };
 $('#tempoHalf').onclick = () => { S.tempo = S.tempo === 0.5 ? 1 : 0.5; S.shift = 0; syncControls(); saveSettings(); rebuild(); };
 $('#tempoDouble').onclick = () => { S.tempo = S.tempo === 2 ? 1 : 2; S.shift = 0; syncControls(); saveSettings(); rebuild(); };
 $('#resetBtn').onclick = () => { S.meter = S.data.meter || 4; S.shift = 0; S.tempo = 1; syncControls(); saveSettings(); rebuild(); };
+$('#pdfBtn').onclick = exportPDF;
+$('#midiBtn').onclick = exportMIDI;
+$('#ghostBtn').onclick = () => { S.ghosts = !S.ghosts; syncControls(); saveSettings(); rebuild(); };
 $('#redoBtn').onclick = async () => {
   if (!confirm('지금 프로그램으로 이 노래의 드럼 악보를 다시 만들까요?\n(보고 있던 악보는 새 결과로 바뀌어요)')) return;
   A.pause();

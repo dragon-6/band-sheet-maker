@@ -73,3 +73,19 @@ a{color:inherit}
   .foot{display:none}
   .play{width:34px;height:34px}
 }
+
+/* ---------- 인쇄 / PDF ---------- */
+#print{display:none}
+@page{size:A4;margin:12mm}
+@media print{
+  body{background:#fff}
+  #app{display:none !important}
+  #print{display:block;color:#000}
+  #print h1{font-size:17pt;margin:0 0 1mm}
+  #print .meta{font-size:9.5pt;color:#444;margin-bottom:3mm}
+  #print .pl{break-inside:avoid;page-break-inside:avoid;margin:0 0 1.5mm}
+  #print .pl svg{width:100%;height:auto;display:block}
+  #print .legend svg{width:100% !important;height:auto}
+  #print .note{font-size:8pt;color:#777;margin-top:3mm}
+  .mhl,.bhl{display:none}
+}
