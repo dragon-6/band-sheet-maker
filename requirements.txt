@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+demucs==4.0.1
+torch>=2.1,<2.9
+torchaudio>=2.1,<2.9

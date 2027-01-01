@@ -1,0 +1,52 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; background: #f3f4f6; color: #1f2937; font-size: 14px; }
+header { background: #111827; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0 8px 0 0; }
+header .step { margin-left: auto; color: #9ca3af; font-size: 13px; }
+.btn, button { background: #fff; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 11px; font-size: 13px; cursor: pointer; color: #111827; font-family: inherit; }
+button:hover, .btn:hover { background: #f3f4f6; }
+button.on { background: #2563eb; color: #fff; border-color: #2563eb; }
+.btn.primary { background: #2563eb; color: #fff; border-color: #2563eb; font-weight: 700; }
+.btn.primary:hover { background: #1d4ed8; }
+.btn input { display: none; }
+#status { padding: 6px 16px; font-size: 13px; background: #eef2ff; min-height: 28px; }
+#status.error { background: #fee2e2; color: #991b1b; }
+main { display: grid; grid-template-columns: 240px 1fr; gap: 12px; padding: 12px 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+aside { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; align-self: start; }
+aside h2 { font-size: 14px; margin: 0 0 8px; }
+.job { padding: 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.job:hover { background: #f3f4f6; }
+.job.active { background: #dbeafe; }
+.job .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .st { font-size: 11px; color: #6b7280; }
+.job .del { border: none; background: none; color: #9ca3af; padding: 2px 4px; }
+.job .del:hover { color: #dc2626; }
+#content { min-width: 0; }
+#drop { background: #fff; border: 2px dashed #cbd5e1; border-radius: 10px; padding: 60px 20px; text-align: center; color: #6b7280; cursor: pointer; line-height: 1.9; font-size: 15px; }
+#drop b { color: #111827; font-size: 18px; }
+body.dragging #drop { border-color: #2563eb; background: #eff6ff; }
+#progressBox { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-top: 12px; }
+#progressTitle { font-weight: 700; margin-bottom: 8px; }
+.bar { height: 12px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
+#progressFill { height: 100%; width: 0; background: #2563eb; transition: width .3s; }
+#mixer { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-top: 12px; }
+#songTitle { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+.transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.transport .big { font-size: 18px; width: 46px; height: 38px; }
+.transport .sep { width: 10px; }
+#time { font-variant-numeric: tabular-nums; min-width: 110px; }
+#tracks { position: relative; user-select: none; }
+.track { display: grid; grid-template-columns: 250px 1fr; border-top: 1px solid #f3f4f6; height: 64px; }
+.track .ctrl { display: flex; align-items: center; gap: 5px; padding: 0 8px; }
+.track .label { width: 82px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.track .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.track .ctrl button { padding: 3px 6px; }
+.track .ctrl input[type=range] { width: 60px; }
+.track .ctrl a { text-decoration: none; font-size: 15px; }
+.track canvas { width: 100%; height: 64px; display: block; cursor: text; }
+.track.off canvas { opacity: .3; }
+#overlay { position: absolute; top: 0; bottom: 0; left: 250px; right: 0; pointer-events: none; }
+#region { position: absolute; top: 0; bottom: 0; background: rgba(250, 204, 21, .25); border-left: 2px solid #eab308; border-right: 2px solid #eab308; display: none; }
+#playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; left: 0; }
+.hint { color: #6b7280; font-size: 12px; line-height: 1.6; }

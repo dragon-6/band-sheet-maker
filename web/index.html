@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>밴드 악보 메이커</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header>
+  <h1>🎛 밴드 악보 메이커</h1>
+  <label class="btn primary">🎵 노래 넣기 (mp3 / mp4 / wav)<input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.mp4,.m4a,.wav,.flac"></label>
+  <span class="step">1단계: 악기별 분리</span>
+</header>
+
+<div id="status"></div>
+
+<main>
+  <aside>
+    <h2>내 노래</h2>
+    <div id="jobList"></div>
+  </aside>
+
+  <section id="content">
+    <div id="drop">
+      <b>🎵 노래 파일을 여기에 끌어다 놓으세요</b><br>
+      드럼 · 베이스 · 보컬 · 기타 · 피아노 · 그 외 악기로 나눠드려요<br>
+      <span class="hint">AI가 내 컴퓨터에서 직접 분리해요. 4분짜리 노래 기준 몇 분 정도 걸려요.</span>
+    </div>
+
+    <div id="progressBox" hidden>
+      <div id="progressTitle"></div>
+      <div class="bar"><div id="progressFill"></div></div>
+      <div id="progressMsg" class="hint"></div>
+    </div>
+
+    <div id="mixer" hidden>
+      <div id="songTitle"></div>
+      <div class="transport">
+        <button id="btnPlay" class="big">▶</button>
+        <button id="btnStart">⏮ 처음</button>
+        <span id="time">0:00 / 0:00</span>
+        <span class="sep"></span>
+        <button id="btnLoop">🔁 구간 반복</button>
+        <button id="btnClear">선택 해제</button>
+        <button id="btnExport">💾 선택 구간 저장 (WAV)</button>
+        <span id="regionLabel" class="hint"></span>
+      </div>
+      <div id="tracks"></div>
+      <p class="hint">파형을 클릭하면 그 위치로 이동하고, 드래그하면 구간이 선택돼요. 🔇 = 끄기, 🎧 = 이 악기만 듣기. 스페이스바 = 재생/정지.<br>
+      "선택 구간 저장"은 지금 켜져 있는 악기들만 섞어서 저장해요. 드럼만 켜고 저장하면 드럼 소리만 받을 수 있어요.</p>
+    </div>
+  </section>
+</main>
+
+<script src="/web/app.js"></script>
+</body>
+</html>
